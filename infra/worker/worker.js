@@ -229,6 +229,12 @@ export default {
 const HB_KV_KEY = "heartbeat:latest";
 const HB_KV_MIN_INTERVAL_MS = 5 * 60 * 1000;
 const HB_MAX_POINTS = 1000;
+// C2X-106: /ingest plausibility window for point timestamps. The heartbeat
+// lane did not exist before 2025, so older points are not heartbeat data
+// (historical lifelog backfill belongs to /ot, which bounds tst to
+// 2000..2100 in otTsToIso). Future points are capped at 48h of clock skew.
+const HB_INGEST_MIN_TS_MS = Date.parse("2025-01-01T00:00:00Z");
+const HB_INGEST_MAX_FUTURE_MS = 48 * 3600 * 1000;
 
 async function hbAuthorized(request, env) {
   const got = request.headers.get("x-heartbeat-secret") || "";
@@ -394,6 +400,24 @@ async function storeMerkleBatch(db, env, deviceId, clientBatchId, points) {
   };
 }
 
+function validateIngestTimestamps(points) {
+  // C2X-106: freshness bounds for the /ingest lane. validatePoints checks
+  // shape only and is shared with /ot, whose points legitimately carry
+  // historical timestamps — so the heartbeat lane's plausibility window
+  // lives here, at the /ingest boundary, not in the shared validator.
+  const now = Date.now();
+  for (const p of points) {
+    const t = Date.parse(p.ts);
+    if (!Number.isFinite(t))
+      return "each point ts must be a parseable timestamp";
+    if (t < HB_INGEST_MIN_TS_MS)
+      return "point ts predates the heartbeat lane (2025-01-01)";
+    if (t - now > HB_INGEST_MAX_FUTURE_MS)
+      return "point ts is too far in the future";
+  }
+  return null;
+}
+
 async function handleIngest(request, env) {
   if (!(await hbAuthorized(request, env)))
     return json({ ok: false, error: "unauthorized" }, 401);
@@ -409,7 +433,14 @@ async function handleIngest(request, env) {
   const err = validatePoints(body.points);
   if (err) return json({ ok: false, error: err }, 400);
 
-  const deviceId = String(body.device || "unknown").slice(0, 64);
+  // C2X-106: device is required. A batch silently stored under a defaulted
+  // "unknown" device corrupts the per-device chain and the query layer.
+  if (typeof body.device !== "string" || body.device.trim().length === 0)
+    return json({ ok: false, error: "device is required" }, 400);
+  const tsErr = validateIngestTimestamps(body.points);
+  if (tsErr) return json({ ok: false, error: tsErr }, 400);
+
+  const deviceId = body.device.slice(0, 64);
   const clientBatchId =
     typeof body.client_batch_id === "string" && body.client_batch_id
       ? body.client_batch_id.slice(0, 128)

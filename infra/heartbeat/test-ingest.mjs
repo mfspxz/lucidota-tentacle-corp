@@ -554,5 +554,26 @@ let b0, b1;
   check("ot explicit device override", rDev.status === 200 && rDev.json.device === "pixel8");
 }
 
+// 15. C2X-106: /ingest device-required + timestamp plausibility bounds
+{
+  const good = [{ ts: "2026-10-06T04:00:00Z", lat: 49.2, lon: -122.9 }];
+  const rNoDev = await call("POST", "/ingest", { body: { points: good, client_batch_id: "c2x106-nodev" } });
+  check("missing device -> 400", rNoDev.status === 400 && rNoDev.json.error === "device is required");
+  const rEmptyDev = await call("POST", "/ingest", { body: { device: "", points: good, client_batch_id: "c2x106-emptydev" } });
+  check("empty device -> 400", rEmptyDev.status === 400);
+  const rStale = await call("POST", "/ingest", { body: { device: "pixel8", points: [{ ts: "2020-01-01T00:00:00Z", lat: 49.2, lon: -122.9 }], client_batch_id: "c2x106-stale" } });
+  check("stale ts 2020 -> 400", rStale.status === 400);
+  const rFuture = await call("POST", "/ingest", { body: { device: "pixel8", points: [{ ts: "2035-01-01T00:00:00Z", lat: 49.2, lon: -122.9 }], client_batch_id: "c2x106-future" } });
+  check("future ts 2035 -> 400", rFuture.status === 400);
+  const rBadTs = await call("POST", "/ingest", { body: { device: "pixel8", points: [{ ts: "not-a-date", lat: 49.2, lon: -122.9 }], client_batch_id: "c2x106-badts" } });
+  check("unparseable ts -> 400", rBadTs.status === 400);
+  // none of the rejected batches were stored under a defaulted device
+  const devs = await call("GET", "/devices");
+  check("no \"unknown\" device stored", !devs.json.devices.some((d) => d.device_id === "unknown"));
+  // legitimate ingest still works: fresh timestamp, named device
+  const rOk = await call("POST", "/ingest", { body: { device: "pixel8", points: [{ ts: new Date().toISOString(), lat: 49.2, lon: -122.9 }], client_batch_id: "c2x106-ok" } });
+  check("fresh ts + named device -> 200", rOk.status === 200 && rOk.json.ok === true);
+}
+
 console.log(failures === 0 ? "\nALL GREEN" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
