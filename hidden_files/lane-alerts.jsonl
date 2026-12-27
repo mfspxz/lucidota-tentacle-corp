@@ -565,3 +565,4 @@
 {"ts": "2026-12-27T08:35:37Z", "signal": "ROUTER_DOWN", "lane": "ai-router", "detail": "/health unreachable or non-200"}
 {"ts": "2026-12-27T09:35:41Z", "signal": "ROUTER_DOWN", "lane": "ai-router", "detail": "/health unreachable or non-200"}
 {"ts": "2026-12-27T10:38:26Z", "signal": "ROUTER_DOWN", "lane": "ai-router", "detail": "/health unreachable or non-200"}
+{"ts": "2026-12-27T11:39:25Z", "signal": "ROUTER_DOWN", "lane": "ai-router", "detail": "/health unreachable or non-200"}
